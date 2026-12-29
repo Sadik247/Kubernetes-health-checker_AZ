@@ -1,7 +1,6 @@
-# React client served by nginx inside the image.
-# Port 3000 matches the original manifests for image clientv1.6.
-# Only a TCP readiness probe: if the image listens on a different port the pod
-# stays NotReady (visible in kubectl/Grafana) instead of being restarted in a loop.
+# React client (image clientv1.6). It serves on port 3000, as in the original manifests,
+# which points to the React development server: it needs far more memory than a static
+# nginx site and takes 1-2 minutes to compile on start, hence the larger limits and delays.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -22,12 +21,13 @@ spec:
           ports:
             - containerPort: 3000
           resources:
-            requests: { cpu: 20m, memory: 32Mi }
-            limits:   { cpu: 200m, memory: 128Mi }
+            requests: { cpu: 100m, memory: 512Mi }
+            limits:   { cpu: "1",  memory: 1536Mi }
           readinessProbe:
             tcpSocket: { port: 3000 }
-            initialDelaySeconds: 5
+            initialDelaySeconds: 20
             periodSeconds: 10
+            failureThreshold: 30
 ---
 apiVersion: v1
 kind: Service

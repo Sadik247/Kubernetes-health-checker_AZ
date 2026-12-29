@@ -1,5 +1,6 @@
 # Backend microservices of the GratitudeApp (images from prashantdey/merndemoapp).
 # Added vs. the original: resources, readiness/liveness probes, app/tier labels.
+# Services that use Postgres wait for it with an initContainer (avoids start-up crash loops).
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -137,6 +138,21 @@ spec:
           periodSeconds: 20
           timeoutSeconds: 3
           failureThreshold: 3
+      initContainers:
+      - name: wait-for-postgres
+        image: postgres:18
+        command:
+        - sh
+        - -c
+        - until pg_isready -h postgres-cluster-ip-service -p 5432 -U postgres; do
+          echo waiting for postgres; sleep 3; done
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            cpu: 100m
+            memory: 64Mi
 ---
 apiVersion: v1
 kind: Service
@@ -353,6 +369,21 @@ spec:
           periodSeconds: 20
           timeoutSeconds: 3
           failureThreshold: 3
+      initContainers:
+      - name: wait-for-postgres
+        image: postgres:18
+        command:
+        - sh
+        - -c
+        - until pg_isready -h postgres-cluster-ip-service -p 5432 -U postgres; do
+          echo waiting for postgres; sleep 3; done
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            cpu: 100m
+            memory: 64Mi
 ---
 apiVersion: v1
 kind: Service
@@ -432,6 +463,21 @@ spec:
           periodSeconds: 20
           timeoutSeconds: 3
           failureThreshold: 3
+      initContainers:
+      - name: wait-for-postgres
+        image: postgres:18
+        command:
+        - sh
+        - -c
+        - until pg_isready -h postgres-cluster-ip-service -p 5432 -U postgres; do
+          echo waiting for postgres; sleep 3; done
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            cpu: 100m
+            memory: 64Mi
 ---
 apiVersion: v1
 kind: Service
@@ -573,6 +619,21 @@ spec:
           periodSeconds: 20
           timeoutSeconds: 3
           failureThreshold: 3
+      initContainers:
+      - name: wait-for-postgres
+        image: postgres:18
+        command:
+        - sh
+        - -c
+        - until pg_isready -h postgres-cluster-ip-service -p 5432 -U postgres; do
+          echo waiting for postgres; sleep 3; done
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            cpu: 100m
+            memory: 64Mi
 ---
 apiVersion: v1
 kind: Service
