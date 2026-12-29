@@ -1,0 +1,16 @@
+# Copy to terraform.tfvars (git-ignored) and adjust.
+# Get the subscription ID with:  az account show --query id -o tsv
+subscription_id = "00000000-0000-0000-0000-000000000000"
+
+location = "centralindia"
+vm_size  = "Standard_B4as_v2"   # fallback: Standard_B4ms or Standard_D4as_v5
+
+# Leave empty to auto-detect your public IP
+allowed_cidr = ""
+
+# Daily auto-shutdown at 23:00 IST ("" to disable)
+auto_shutdown_time = "2300"
+
+# Monthly budget alert (leave empty to skip)
+budget_email = ""
+budget_limit = 20

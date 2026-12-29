@@ -1,0 +1,590 @@
+# Backend microservices of the GratitudeApp (images from prashantdey/merndemoapp).
+# Added vs. the original: resources, readiness/liveness probes, app/tier labels.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: files-service-sa
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-gateway-deployment
+  labels:
+    app: api-gateway
+    tier: backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      component: api-gateway
+  template:
+    metadata:
+      labels:
+        component: api-gateway
+        app: api-gateway
+        tier: backend
+    spec:
+      containers:
+      - name: api-gateway
+        image: prashantdey/merndemoapp:apigatewayv1.0
+        ports:
+        - containerPort: 5000
+        env:
+        - name: ENTRIES_SERVICE_ADDR
+          value: entries-cluster-ip-service:50051
+        - name: OPENAI_MODEL
+          value: gpt-4o-mini
+        - name: OPENAI_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: openai-api
+              key: OPENAI_API_KEY
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 300m
+            memory: 256Mi
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 5000
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 5000
+          initialDelaySeconds: 30
+          periodSeconds: 20
+          timeoutSeconds: 3
+          failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-gateway-cluster-ip-service
+  labels:
+    app: api-gateway
+spec:
+  type: ClusterIP
+  selector:
+    component: api-gateway
+  ports:
+  - name: http
+    port: 5000
+    targetPort: 5000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: entries-deployment
+  labels:
+    app: entries
+    tier: backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      component: entries
+  template:
+    metadata:
+      labels:
+        component: entries
+        app: entries
+        tier: backend
+    spec:
+      containers:
+      - name: entries
+        image: prashantdey/merndemoapp:entriesv1.0
+        ports:
+        - containerPort: 50051
+        env:
+        - name: PGUSER
+          value: postgres
+        - name: PGHOST
+          value: postgres-cluster-ip-service
+        - name: PGPORT
+          value: '5432'
+        - name: PGDATABASE
+          value: postgres
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: pgpassword
+              key: PGPASSWORD
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 300m
+            memory: 256Mi
+        readinessProbe:
+          tcpSocket:
+            port: 50051
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
+        livenessProbe:
+          tcpSocket:
+            port: 50051
+          initialDelaySeconds: 30
+          periodSeconds: 20
+          timeoutSeconds: 3
+          failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entries-cluster-ip-service
+  labels:
+    app: entries
+spec:
+  type: ClusterIP
+  selector:
+    component: entries
+  ports:
+  - name: grpc
+    port: 50051
+    targetPort: 50051
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: files-service-deployment
+  labels:
+    app: files-service
+    tier: backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      component: files-service
+  template:
+    metadata:
+      labels:
+        component: files-service
+        app: files-service
+        tier: backend
+    spec:
+      containers:
+      - name: files-service
+        image: prashantdey/merndemoapp:fileservice1.0
+        ports:
+        - containerPort: 5004
+        env:
+        - name: PORT
+          value: '5004'
+        - name: AWS_REGION
+          value: us-east-1
+        - name: S3_BUCKET
+          value: prashant-mckinsey-bucket
+        - name: S3_PREFIX
+          value: gratitude-uploads
+        - name: FILE_MAX_MB
+          value: '10'
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 300m
+            memory: 256Mi
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 5004
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 5004
+          initialDelaySeconds: 30
+          periodSeconds: 20
+          timeoutSeconds: 3
+          failureThreshold: 3
+      serviceAccountName: files-service-sa
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: files-service-cluster-ip-service
+  labels:
+    app: files-service
+spec:
+  type: ClusterIP
+  selector:
+    component: files-service
+  ports:
+  - name: http
+    port: 5004
+    targetPort: 5004
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: moods-api-deployment
+  labels:
+    app: moods-api
+    tier: backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      component: moods-api
+  template:
+    metadata:
+      labels:
+        component: moods-api
+        app: moods-api
+        tier: backend
+    spec:
+      containers:
+      - name: moods-api
+        image: prashantdey/merndemoapp:moodsapiv1.0
+        ports:
+        - containerPort: 5002
+        env:
+        - name: MOODS_SERVICE_ADDR
+          value: moods-service-cluster-ip-service:50052
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 300m
+            memory: 256Mi
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 5002
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 5002
+          initialDelaySeconds: 30
+          periodSeconds: 20
+          timeoutSeconds: 3
+          failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: moods-api-cluster-ip-service
+  labels:
+    app: moods-api
+spec:
+  type: ClusterIP
+  selector:
+    component: moods-api
+  ports:
+  - name: http
+    port: 5002
+    targetPort: 5002
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: moods-service-deployment
+  labels:
+    app: moods-service
+    tier: backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      component: moods-service
+  template:
+    metadata:
+      labels:
+        component: moods-service
+        app: moods-service
+        tier: backend
+    spec:
+      containers:
+      - name: moods-service
+        image: prashantdey/merndemoapp:moodsservicev1.0
+        ports:
+        - containerPort: 50052
+        env:
+        - name: PGUSER
+          value: postgres
+        - name: PGHOST
+          value: postgres-cluster-ip-service
+        - name: PGPORT
+          value: '5432'
+        - name: PGDATABASE
+          value: postgres
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: pgpassword
+              key: PGPASSWORD
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 300m
+            memory: 256Mi
+        readinessProbe:
+          tcpSocket:
+            port: 50052
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
+        livenessProbe:
+          tcpSocket:
+            port: 50052
+          initialDelaySeconds: 30
+          periodSeconds: 20
+          timeoutSeconds: 3
+          failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: moods-service-cluster-ip-service
+  labels:
+    app: moods-service
+spec:
+  type: ClusterIP
+  selector:
+    component: moods-service
+  ports:
+  - name: grpc
+    port: 50052
+    targetPort: 50052
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: server-deployment
+  labels:
+    app: server
+    tier: backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      component: server
+  template:
+    metadata:
+      labels:
+        component: server
+        app: server
+        tier: backend
+    spec:
+      containers:
+      - name: server
+        image: prashantdey/merndemoapp:serverv1.0
+        ports:
+        - containerPort: 5001
+        env:
+        - name: PORT
+          value: '5001'
+        - name: PGUSER
+          value: postgres
+        - name: PGHOST
+          value: postgres-cluster-ip-service
+        - name: PGPORT
+          value: '5432'
+        - name: PGDATABASE
+          value: postgres
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: pgpassword
+              key: PGPASSWORD
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 300m
+            memory: 256Mi
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 5001
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
+        livenessProbe:
+          httpGet:
+            path: /
+            port: 5001
+          initialDelaySeconds: 30
+          periodSeconds: 20
+          timeoutSeconds: 3
+          failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: server-cluster-ip-service
+  labels:
+    app: server
+spec:
+  type: ClusterIP
+  selector:
+    component: server
+  ports:
+  - name: http
+    port: 5001
+    targetPort: 5001
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: stats-api-deployment
+  labels:
+    app: stats-api
+    tier: backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      component: stats-api
+  template:
+    metadata:
+      labels:
+        component: stats-api
+        app: stats-api
+        tier: backend
+    spec:
+      containers:
+      - name: stats-api
+        image: prashantdey/merndemoapp:statsapiv1.0
+        ports:
+        - containerPort: 5003
+        env:
+        - name: STATS_SERVICE_ADDR
+          value: stats-service-cluster-ip-service:50053
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 300m
+            memory: 256Mi
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 5003
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 5003
+          initialDelaySeconds: 30
+          periodSeconds: 20
+          timeoutSeconds: 3
+          failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: stats-api-cluster-ip-service
+  labels:
+    app: stats-api
+spec:
+  type: ClusterIP
+  selector:
+    component: stats-api
+  ports:
+  - name: http
+    port: 5003
+    targetPort: 5003
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: stats-service-deployment
+  labels:
+    app: stats-service
+    tier: backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      component: stats-service
+  template:
+    metadata:
+      labels:
+        component: stats-service
+        app: stats-service
+        tier: backend
+    spec:
+      containers:
+      - name: stats-service
+        image: prashantdey/merndemoapp:statsservicev1.0
+        ports:
+        - containerPort: 50053
+        env:
+        - name: PGUSER
+          value: postgres
+        - name: PGHOST
+          value: postgres-cluster-ip-service
+        - name: PGPORT
+          value: '5432'
+        - name: PGDATABASE
+          value: postgres
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: pgpassword
+              key: PGPASSWORD
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 300m
+            memory: 256Mi
+        readinessProbe:
+          tcpSocket:
+            port: 50053
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
+        livenessProbe:
+          tcpSocket:
+            port: 50053
+          initialDelaySeconds: 30
+          periodSeconds: 20
+          timeoutSeconds: 3
+          failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: stats-service-cluster-ip-service
+  labels:
+    app: stats-service
+spec:
+  type: ClusterIP
+  selector:
+    component: stats-service
+  ports:
+  - name: grpc
+    port: 50053
+    targetPort: 50053

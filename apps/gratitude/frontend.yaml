@@ -1,0 +1,44 @@
+# React client served by nginx inside the image.
+# Port 3000 matches the original manifests for image clientv1.6.
+# Only a TCP readiness probe: if the image listens on a different port the pod
+# stays NotReady (visible in kubectl/Grafana) instead of being restarted in a loop.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: client-deployment
+  labels: { app: client, tier: frontend }
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      component: web
+  template:
+    metadata:
+      labels: { component: web, app: client, tier: frontend }
+    spec:
+      containers:
+        - name: client
+          image: prashantdey/merndemoapp:clientv1.6
+          ports:
+            - containerPort: 3000
+          resources:
+            requests: { cpu: 20m, memory: 32Mi }
+            limits:   { cpu: 200m, memory: 128Mi }
+          readinessProbe:
+            tcpSocket: { port: 3000 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: client-cluster-ip-service
+  labels: { app: client }
+spec:
+  type: ClusterIP
+  selector:
+    component: web
+  ports:
+    - name: http
+      port: 3000
+      targetPort: 3000

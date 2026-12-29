@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Shared helpers for the VM-side scripts.
+set -euo pipefail
+
+# shellcheck disable=SC2034
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck disable=SC2034
+CLUSTER_NAME="hc"
+
+log()  { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
+ok()   { printf '\033[1;32m✔ %s\033[0m\n' "$*"; }
+die()  { printf '\033[1;31m✘ %s\033[0m\n' "$*" >&2; exit 1; }
+
+need() {
+  for c in "$@"; do command -v "$c" >/dev/null 2>&1 || die "'$c' not found. Is the bootstrap finished? (ls /var/lib/k8s-hc-bootstrap.done)"; done
+}
+
+# Public IP of this VM (Azure IMDS does not report Standard-SKU public IPs, so ask an echo service)
+public_ip() {
+  curl -fsS -m 5 https://checkip.amazonaws.com 2>/dev/null | tr -d '[:space:]' || echo "localhost"
+}

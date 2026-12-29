@@ -1,0 +1,18 @@
+# GratitudeApp (reference app from github.com/UnpredictablePrashant/GratitudeApp)
+# adapted for a kind cluster: default local-path storage instead of EBS gp3,
+# resource requests/limits, liveness/readiness probes and common labels added.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: gratitude
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: gratitude
+    includeSelectors: false
+    includeTemplates: true
+resources:
+  - namespace.yaml
+  - secrets.yaml
+  - postgres.yaml
+  - backend.yaml
+  - frontend.yaml
+  - ingress.yaml
