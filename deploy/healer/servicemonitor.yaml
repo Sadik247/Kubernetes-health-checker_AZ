@@ -1,0 +1,13 @@
+# Tells Prometheus to scrape the healer's /metrics endpoint
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: k8s-health-checker
+spec:
+  selector:
+    matchLabels:
+      app: k8s-health-checker
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s

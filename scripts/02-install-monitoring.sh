@@ -17,9 +17,12 @@ fi
 log "Installing kube-prometheus-stack"
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts >/dev/null 2>&1 || true
 helm repo update prometheus-community >/dev/null
+# Keep the Gmail/Slack routing if scripts/05-configure-alerts.sh was run before
+EXTRA=()
+[ -f "$HOME/.k8s-hc/alertmanager-values.json" ] && EXTRA=(-f "$HOME/.k8s-hc/alertmanager-values.json")
 helm upgrade --install kps prometheus-community/kube-prometheus-stack \
   --namespace monitoring \
-  -f "$REPO_ROOT/monitoring/kube-prometheus-stack-values.yaml" \
+  -f "$REPO_ROOT/monitoring/kube-prometheus-stack-values.yaml" "${EXTRA[@]}" \
   --wait --timeout 10m
 
 kubectl -n monitoring get pods

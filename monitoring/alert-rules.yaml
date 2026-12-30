@@ -1,0 +1,128 @@
+# Project alert rules. Every rule carries project=k8s-health-checker; Alertmanager sends only
+# these to Gmail / Slack (the chart's built-in rules stay visible in the Alertmanager UI only).
+# Severity levels:
+#   critical - needs a person now (node down, service fully down, healer gave up, healer down)
+#   warning  - degraded or needs attention soon (crash loops, high usage, failing image pulls)
+#   info     - for the record (healing actions); shown in Alertmanager / Grafana, not emailed
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: k8s-health-checker-rules
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/part-of: k8s-health-checker
+spec:
+  groups:
+    - name: healer.rules
+      rules:
+        - alert: HealerDown
+          expr: absent(up{namespace="healer", service="k8s-health-checker"} == 1)
+          for: 2m
+          labels: { severity: critical, project: k8s-health-checker }
+          annotations:
+            summary: "The auto-healer is not running"
+            description: "Prometheus cannot scrape the k8s-health-checker for 2 minutes. Auto-healing is OFF."
+        - alert: HealerManualInterventionRequired
+          expr: max by (kind, namespace, workload) (healer_manual_intervention_required) == 1
+          labels: { severity: critical, project: k8s-health-checker }
+          annotations:
+            summary: "Auto-healing gave up on {{ $labels.workload }} ({{ $labels.kind }})"
+            description: "The healer tried several times and {{ $labels.namespace }}/{{ $labels.workload }} keeps failing with {{ $labels.kind }}. A person needs to look at it."
+        - alert: HealerCycleStale
+          expr: time() - healer_last_cycle_timestamp_seconds > 180
+          for: 1m
+          labels: { severity: warning, project: k8s-health-checker }
+          annotations:
+            summary: "Healer has not completed a check for 3 minutes"
+            description: "The healer is running but its check loop is stuck or failing. Check: kubectl -n healer logs deploy/k8s-health-checker"
+        - alert: HealerFrequentHealing
+          expr: sum by (namespace) (increase(healer_actions_total{result="ok"}[15m])) > 5
+          labels: { severity: warning, project: k8s-health-checker }
+          annotations:
+            summary: "Many healing actions in {{ $labels.namespace }}"
+            description: "{{ $value | humanize }} healing actions in 15 minutes in {{ $labels.namespace }}. Something keeps breaking."
+        - alert: HealerActionTaken
+          expr: sum by (action, kind, namespace) (increase(healer_actions_total[5m])) > 0
+          labels: { severity: info, project: k8s-health-checker }
+          annotations:
+            summary: "Healer action: {{ $labels.action }} for {{ $labels.kind }} in {{ $labels.namespace }}"
+
+    - name: cluster-health.rules
+      rules:
+        - alert: NodeNotReady
+          expr: kube_node_status_condition{condition="Ready", status="true"} == 0
+          for: 1m
+          labels: { severity: critical, project: k8s-health-checker }
+          annotations:
+            summary: "Node {{ $labels.node }} is NotReady"
+            description: "Node {{ $labels.node }} has not been Ready for more than 1 minute. The healer cordons and drains worker nodes automatically."
+        - alert: DeploymentUnavailable
+          expr: |
+            kube_deployment_status_replicas_available{namespace!~"kube-system|monitoring"} == 0
+            and kube_deployment_spec_replicas > 0
+          for: 3m
+          labels: { severity: critical, project: k8s-health-checker }
+          annotations:
+            summary: "{{ $labels.namespace }}/{{ $labels.deployment }} has no available pods"
+            description: "The deployment has had zero available replicas for 3 minutes: the service is down."
+        - alert: PodCrashLooping
+          expr: max by (namespace, pod, container) (kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff", namespace!~"kube-system|monitoring"}) == 1
+          for: 2m
+          labels: { severity: warning, project: k8s-health-checker }
+          annotations:
+            summary: "{{ $labels.namespace }}/{{ $labels.pod }} is crash looping"
+            description: "Container {{ $labels.container }} is in CrashLoopBackOff. The healer will restart it after 3 restarts."
+        - alert: PodOOMKilled
+          expr: |
+            max by (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{reason="OOMKilled"}) == 1
+            and on (namespace, pod, container) increase(kube_pod_container_status_restarts_total[10m]) > 0
+          labels: { severity: warning, project: k8s-health-checker }
+          annotations:
+            summary: "{{ $labels.namespace }}/{{ $labels.pod }} was OOMKilled"
+            description: "Container {{ $labels.container }} ran out of memory. Consider raising its memory limit."
+        - alert: ImagePullFailing
+          expr: max by (namespace, pod, container, reason) (kube_pod_container_status_waiting_reason{reason=~"ImagePullBackOff|ErrImagePull|InvalidImageName"}) == 1
+          for: 3m
+          labels: { severity: warning, project: k8s-health-checker }
+          annotations:
+            summary: "{{ $labels.namespace }}/{{ $labels.pod }} cannot pull its image"
+            description: "{{ $labels.reason }} for container {{ $labels.container }}. Restarting will not help: fix the image name or registry access."
+        - alert: PodNotReadyTooLong
+          expr: |
+            max by (namespace, pod) (kube_pod_status_ready{condition="false", namespace!~"kube-system|monitoring"}) == 1
+            and on (namespace, pod) max by (namespace, pod) (kube_pod_status_phase{phase="Running"}) == 1
+          for: 10m
+          labels: { severity: warning, project: k8s-health-checker }
+          annotations:
+            summary: "{{ $labels.namespace }}/{{ $labels.pod }} is running but not Ready"
+            description: "The readiness probe has been failing for 10 minutes."
+        - alert: NodeHighCPU
+          expr: 100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 85
+          for: 10m
+          labels: { severity: warning, project: k8s-health-checker }
+          annotations:
+            summary: "High CPU on {{ $labels.instance }} ({{ $value | humanize }}%)"
+            description: "CPU above 85% for 10 minutes. Check HPAs and consider a larger VM / more nodes."
+        - alert: NodeHighMemory
+          expr: (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100 > 85
+          for: 10m
+          labels: { severity: warning, project: k8s-health-checker }
+          annotations:
+            summary: "High memory on {{ $labels.instance }} ({{ $value | humanize }}%)"
+            description: "Memory above 85% for 10 minutes."
+        - alert: NodeDiskAlmostFull
+          expr: (node_filesystem_avail_bytes{mountpoint="/", fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{mountpoint="/", fstype!~"tmpfs|overlay"}) * 100 < 15
+          for: 5m
+          labels: { severity: warning, project: k8s-health-checker }
+          annotations:
+            summary: "Disk almost full on {{ $labels.instance }}"
+            description: "Only {{ $value | humanize }}% free on /. Pods may start getting evicted."
+        - alert: HPAMaxedOut
+          expr: |
+            kube_horizontalpodautoscaler_status_current_replicas
+            >= kube_horizontalpodautoscaler_spec_max_replicas
+          for: 10m
+          labels: { severity: warning, project: k8s-health-checker }
+          annotations:
+            summary: "HPA {{ $labels.namespace }}/{{ $labels.horizontalpodautoscaler }} is at its maximum"
+            description: "The workload has been running at max replicas for 10 minutes: it cannot scale further."

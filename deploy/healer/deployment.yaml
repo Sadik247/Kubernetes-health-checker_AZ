@@ -1,0 +1,87 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: k8s-health-checker
+  labels:
+    app: k8s-health-checker
+spec:
+  replicas: 1                 # single instance: no two healers acting at the same time
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: k8s-health-checker
+  template:
+    metadata:
+      labels:
+        app: k8s-health-checker
+    spec:
+      serviceAccountName: k8s-health-checker
+      # Run on the control-plane node so the healer survives the worker failures it has to fix
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: ""
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # The audit-log folder lives on the control-plane node; give it to the healer's user
+        - name: prepare-audit-dir
+          image: busybox:1.37
+          command: ["sh", "-c", "chown 10001:10001 /data && chmod 0750 /data"]
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN", "FOWNER"]
+          volumeMounts:
+            - name: audit
+              mountPath: /data
+          resources:
+            requests: { cpu: 5m, memory: 8Mi }
+            limits:   { cpu: 50m, memory: 32Mi }
+      containers:
+        - name: healer
+          image: k8s-health-checker:0.1.0     # built on the VM and loaded into kind (scripts/04-deploy-healer.sh)
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: k8s-health-checker-config
+            - secretRef:
+                name: healer-notify           # SLACK_WEBHOOK_URL, SMTP_USER, SMTP_PASSWORD, ALERT_EMAIL_TO
+                optional: true
+          volumeMounts:
+            - name: audit
+              mountPath: /data
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits:   { cpu: 300m, memory: 256Mi }
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            failureThreshold: 3
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        # Audit log kept on the control-plane node: survives healer restarts and VM stop/start
+        - name: audit
+          hostPath:
+            path: /var/lib/k8s-health-checker
+            type: DirectoryOrCreate

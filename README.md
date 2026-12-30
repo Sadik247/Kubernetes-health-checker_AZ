@@ -14,7 +14,7 @@ Course final project. An automated health checker and auto-healer for Kubernetes
 | Metrics | Prometheus, node-exporter, kube-state-metrics, metrics-server |
 | Alerts | Alertmanager, sending to Gmail and Slack |
 | Dashboard | Grafana |
-| Health checker / auto-healer | Python + Kubernetes API, containerised with Docker *(Day 2)* |
+| Health checker / auto-healer | Python + Kubernetes API, containerised with Docker, RBAC, audit log, Prometheus metrics |
 
 ---
 
@@ -29,7 +29,7 @@ Course final project. An automated health checker and auto-healer for Kubernetes
  │   ┌ control-plane ┐  ┌ worker ┐  ┌ worker2 ┐                                         │
  │   ns gratitude   : GratitudeApp (client, api-gateway, gRPC services, Postgres)      │
  │   ns monitoring  : Prometheus · Alertmanager · Grafana · exporters                  │
- │   ns healer      : health checker + auto-healer (Day 2)                             │
+ │   ns healer      : health checker + auto-healer (control-plane node), status :30800 │
  │  Host ports: 80 app · 30300 Grafana · 30090 Prometheus · 30093 Alertmanager         │
  └──────────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -40,9 +40,13 @@ Course final project. An automated health checker and auto-healer for Kubernetes
 terraform/            Resource group, VNet/subnet, NSG (your IP only), static public IP, VM, auto-shutdown, optional budget
 bootstrap/            cloud-init custom_data: installs Docker, kind, kubectl, Helm on first boot
 cluster/              kind cluster config (1 control plane + 2 workers, host port mappings)
-monitoring/           kube-prometheus-stack Helm values
-apps/gratitude/       GratitudeApp manifests adapted for kind (kustomize)
+apps/gratitude/       GratitudeApp manifests adapted for kind (kustomize) + HPAs
+healer/               Python health checker / auto-healer: code, Dockerfile, unit tests
+deploy/healer/        healer manifests: RBAC, ConfigMap, Deployment, Service, ServiceMonitor
+monitoring/           kube-prometheus-stack values, alert-rules.yaml (severity levels), Alertmanager routing renderer
+chaos/                failure tests: crash loop, OOM, failed/evicted pods, node failure, load, bad image
 scripts/              VM-side setup scripts + vm.sh (start/stop/ssh from the laptop)
+docs/healer.md        healer design, decision table, safety guards, alerting
 docs/screenshots/     evidence for the submission
 ```
 
@@ -119,6 +123,54 @@ scripts/vm.sh stop        # deallocates: compute billing stops
 ```
 The VM also shuts itself down every day at 23:00 IST in case you forget.
 Next day: run `scripts/vm.sh start`, then `scripts/vm.sh ssh`, then `cd Kubernetes-health-checker_AZ && git pull && scripts/00-resume.sh`.
+---
+
+## Day 2: health checker, auto-healing and alerts
+
+Design details are in [docs/healer.md](docs/healer.md).
+
+### 1. Prepare notifications (laptop / browser, about 10 minutes, one time)
+
+**Gmail App Password**, used to send alert emails:
+1. Turn on 2-Step Verification: Google Account → Security → *2-Step Verification*.
+2. Open https://myaccount.google.com/apppasswords, create an app password named `k8s-health-checker`, and copy the 16 letters.
+
+**Slack** (optional, recommended because the brief mentions Slack):
+1. Create a free workspace at https://slack.com/get-started#/createnew and a channel such as `#k8s-alerts`.
+2. Go to https://api.slack.com/apps → *Create New App* → *From scratch* → *Incoming Webhooks* → turn it on → *Add New Webhook to Workspace* → choose `#k8s-alerts` → copy the `https://hooks.slack.com/services/...` URL.
+
+### 2. Deploy the healer (on the VM)
+
+```bash
+cd ~/Kubernetes-health-checker_AZ && git pull
+scripts/04-deploy-healer.sh          # build image, load into kind, deploy, alert rules, HPAs (~3 min)
+scripts/05-configure-alerts.sh       # asks for Gmail address, App Password, Slack webhook (optional)
+```
+Within a minute you should receive a **"Health checker started"** email/Slack message.
+Open the status page at `http://<public_ip>:30800`.
+
+### 3. Failure tests (on the VM)
+
+Run one test at a time and watch the healer: use the status page, or `kubectl -n healer logs -f deploy/k8s-health-checker | grep AUDIT`.
+
+| # | Command | What happens | Expected healer / alert behaviour |
+|---|---|---|---|
+| 1 | `chaos/01-crashloop.sh` | Container exits with code 1 | Restarts the pod after 3 restarts (up to 3 times), then **escalates**: critical email + `HealerManualInterventionRequired` |
+| 2 | `chaos/02-oomkill.sh` | Container exceeds a 32 Mi limit | `PodOOMKilled` warning; restart with hint *memory limit too low?* |
+| 3 | `chaos/03-failed-and-evicted.sh` | Failed pod + pod evicted for disk use | Both deleted (kinds `FailedPod`, `Evicted`) |
+| 4 | `chaos/04-node-failure.sh` | Worker node container stopped | `NodeNotReady` critical; after 60 s node **cordoned** and its pods moved to the other worker. Then `chaos/04-node-failure.sh --restore`: node **uncordoned** |
+| 5 | `chaos/05-load-test.sh 6` | 10 load generators for 6 min | `kubectl -n gratitude get hpa -w` shows scaling up to 4 replicas, then back down |
+| 6 | `chaos/06-bad-image.sh` | Image does not exist | **No restart** (cannot help); one warning notification, `ImagePullFailing` after 3 min |
+| – | `chaos/cleanup.sh` | Removes all tests, restores nodes | |
+
+Screenshots for Day 2 (save in `docs/screenshots/`):
+1. Healer status page with issues and audit log
+2. `kubectl -n healer logs deploy/k8s-health-checker | grep AUDIT` during test 1 (heal → heal → heal → escalate)
+3. Escalation email and/or Slack message
+4. Node failure: `kubectl get nodes` (NotReady, SchedulingDisabled) + pods moved (`kubectl get pods -o wide`)
+5. HPA scaling: `kubectl -n gratitude get hpa`
+6. Alertmanager UI with firing alerts grouped by severity
+7. Prometheus → Alerts page showing the project rules
 
 ---
 
@@ -139,7 +191,7 @@ Next day: run `scripts/vm.sh start`, then `scripts/vm.sh ssh`, then `cd Kubernet
 
 ---
 
-## Troubleshooting (Day 1)
+## Troubleshooting
 
 | Symptom | Fix |
 |---|---|
@@ -152,11 +204,15 @@ Next day: run `scripts/vm.sh start`, then `scripts/vm.sh ssh`, then `cd Kubernet
 | Nodes not back after a VM restart | `scripts/00-resume.sh`. If the cluster is broken, recreate it with `kind delete cluster --name hc` and re-run scripts 01–03. |
 | App page shows 503 | `kubectl -n gratitude get pods`. If `client` is not Ready, the image may listen on port 80: change `3000` to `80` for `containerPort`, the probe and `targetPort` in `apps/gratitude/frontend.yaml`, then re-run `scripts/03-deploy-app.sh`. |
 | AI features / file upload fail | Expected: they need an OpenAI key and the original author's S3 bucket. All other features work. |
+| Healer pod `ErrImageNeverPull` / `ImagePullBackOff` | The image was not loaded into kind. Re-run `scripts/04-deploy-healer.sh`. |
+| No email arrives | Check `kubectl -n healer logs deploy/k8s-health-checker \| grep -i notif`. Gmail needs an **App Password** (2-Step Verification on). Check the Spam folder. Re-run `scripts/05-configure-alerts.sh`. |
+| Alertmanager pod not starting after 05 | `kubectl -n monitoring logs alertmanager-kps-alertmanager-0 -c alertmanager`. Usually a config error: re-run `05` |
+| Healer never acts | Check `DRY_RUN` in `deploy/healer/configmap.yaml` and that the namespace is not excluded |
 
 ---
 
 ## Roadmap
 
 - [x] **Day 1:** Terraform VM, kind cluster, Prometheus / Alertmanager / Grafana, GratitudeApp *(Sprint 1, start of Sprint 2)*
-- [ ] **Day 2:** Python health checker and auto-healer, RBAC, audit log, healer metrics, alert rules by severity, Gmail + Slack, HPA, failure tests *(Sprints 2, 3, 5, part of 4)*
+- [x] **Day 2:** Python health checker and auto-healer, RBAC, audit log, healer metrics, alert rules by severity, Gmail + Slack, HPA, failure tests *(Sprints 2, 3, 5, part of 4)*
 - [ ] **Day 3:** Grafana dashboards, AKS Cluster Autoscaler demo, final documentation and screenshots *(Sprints 4, 6)*

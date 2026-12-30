@@ -1,0 +1,28 @@
+# Healer settings. Change a value, then: kubectl -n healer rollout restart deploy/k8s-health-checker
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: k8s-health-checker-config
+data:
+  CLUSTER_NAME: "kind-hc (Azure lab)"
+  CHECK_INTERVAL_SECONDS: "30"
+  DRY_RUN: "false"                     # "true" = only report, never change the cluster
+  WATCH_NAMESPACES: ""                 # empty = every namespace except the excluded ones
+  EXCLUDE_NAMESPACES: "kube-system,kube-public,kube-node-lease,local-path-storage,ingress-nginx,monitoring,healer"
+  CRASHLOOP_RESTART_THRESHOLD: "3"     # container restarts before the healer steps in
+  PENDING_ALERT_SECONDS: "300"
+  NOT_READY_ALERT_SECONDS: "300"
+  ACTION_COOLDOWN_SECONDS: "120"       # per workload, between two healing actions
+  MAX_HEALS_PER_WORKLOAD: "3"          # within HEAL_WINDOW_SECONDS, then escalate to a human
+  HEAL_WINDOW_SECONDS: "1800"
+  MAX_ACTIONS_PER_CYCLE: "5"           # blast-radius limit
+  NODE_HEALING_ENABLED: "true"
+  NODE_NOTREADY_GRACE_SECONDS: "60"
+  NODE_CPU_ALERT_PERCENT: "85"
+  NODE_MEMORY_ALERT_PERCENT: "85"
+  NOTIFY_ACTIONS: "true"               # send a message for every healing action
+  NOTIFY_DEDUP_SECONDS: "600"
+  SMTP_HOST: "smtp.gmail.com"
+  SMTP_PORT: "587"
+  AUDIT_LOG_PATH: "/data/audit.jsonl"
+  HTTP_PORT: "8080"

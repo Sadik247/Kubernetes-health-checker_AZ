@@ -1,0 +1,17 @@
+# Kubernetes health checker / auto-healer
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: healer
+labels:
+  - pairs:
+      app.kubernetes.io/name: k8s-health-checker
+      app.kubernetes.io/part-of: k8s-health-checker
+    includeSelectors: false
+    includeTemplates: true
+resources:
+  - namespace.yaml
+  - rbac.yaml
+  - configmap.yaml
+  - deployment.yaml
+  - service.yaml
+  - servicemonitor.yaml
