@@ -70,8 +70,8 @@ Project rules (`monitoring/alert-rules.yaml`) carry the label `project=k8s-healt
 
 | Severity | Rules | Sent to | Repeat |
 |---|---|---|---|
-| **critical** | HealerDown, HealerManualInterventionRequired, NodeNotReady, DeploymentUnavailable | Gmail + Slack | every 1 h |
-| **warning** | PodCrashLooping, PodOOMKilled, ImagePullFailing, PodNotReadyTooLong, NodeHighCPU, NodeHighMemory, NodeDiskAlmostFull, HPAMaxedOut, HealerCycleStale, HealerFrequentHealing | Gmail + Slack | every 4 h |
+| **critical** | HealerDown, HealerManualInterventionRequired, NodeNotReady, DeploymentUnavailable | Slack (+ Gmail if configured) | every 1 h |
+| **warning** | PodCrashLooping, PodOOMKilled, ImagePullFailing, PodNotReadyTooLong, NodeHighCPU, NodeHighMemory, NodeDiskAlmostFull, HPAMaxedOut, HealerCycleStale, HealerFrequentHealing | Slack (+ Gmail if configured) | every 4 h |
 | **info** | HealerActionTaken | Alertmanager UI / Grafana only | none |
 
 A critical alert silences the warning with the same name and namespace, and `NodeNotReady` silences pod alerts while

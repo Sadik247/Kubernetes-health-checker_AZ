@@ -139,11 +139,13 @@ Design details are in [docs/healer.md](docs/healer.md).
 
 ### 1. Prepare notifications (laptop / browser, about 10 minutes, one time)
 
-**Gmail App Password**, used to send alert emails:
+**Slack** (recommended) and/or **Gmail**. At least one is needed.
+
+**Gmail App Password** (optional), used to send alert emails:
 1. Turn on 2-Step Verification: Google Account → Security → *2-Step Verification*.
 2. Open https://myaccount.google.com/apppasswords, create an app password named `k8s-health-checker`, and copy the 16 letters.
 
-**Slack** (optional, recommended because the brief mentions Slack):
+**Slack incoming webhook:**
 1. Create a free workspace at https://slack.com/get-started#/createnew and a channel such as `#k8s-alerts`.
 2. Go to https://api.slack.com/apps → *Create New App* → *From scratch* → *Incoming Webhooks* → turn it on → *Add New Webhook to Workspace* → choose `#k8s-alerts` → copy the `https://hooks.slack.com/services/...` URL.
 
@@ -152,9 +154,9 @@ Design details are in [docs/healer.md](docs/healer.md).
 ```bash
 cd ~/Kubernetes-health-checker_AZ && git pull
 scripts/04-deploy-healer.sh          # build image, load into kind, deploy, alert rules, HPAs (~3 min)
-scripts/05-configure-alerts.sh       # asks for Gmail address, App Password, Slack webhook (optional)
+scripts/05-configure-alerts.sh       # asks for the Slack webhook and (optionally) Gmail; Enter skips a channel
 ```
-Within a minute you should receive a **"Health checker started"** email/Slack message.
+Within a minute you should receive a **"Health checker started"** message in Slack (and email, if configured).
 Open the status page at `http://<public_ip>:30800`.
 
 ### 3. Failure tests (on the VM)
