@@ -23,7 +23,7 @@ The healer is a small Python service (`healer/`) that runs inside the cluster. E
 |---|---|---|---|
 | Container in **CrashLoopBackOff** with ≥ 3 restarts | container status | Restart the pod (delete it; the controller creates a fresh one) | warning |
 | Same, with last exit **OOMKilled** | last terminated reason | Restart + hint "memory limit too low?" | warning |
-| **Evicted** pod | phase Failed, reason Evicted | Delete the dead pod (cleanup) | info |
+| **Evicted** pod | phase Failed + reason `Evicted` or `DisruptionTarget` condition | Delete the dead pod (cleanup) | info |
 | **Failed** pod (not part of a Job) | phase Failed | Delete the dead pod (cleanup) | info |
 | **ImagePullBackOff / ErrImagePull** / config errors | waiting reason | Notify only: a restart cannot fix a wrong image | warning |
 | Pod **Unschedulable** > 5 min | PodScheduled condition | Notify only (needs capacity or a spec change) | warning |
@@ -46,7 +46,7 @@ here, on local-path storage) cannot move. They show up as Unschedulable, and the
 |---|---|---|
 | `DRY_RUN` | false | `true` = report and notify only; useful for the first run on a new cluster |
 | Cooldown per workload | 120 s | Gives a restarted pod time to prove itself |
-| Max heals per workload | 3 per 30 min | After that the healer **escalates**: one critical notification, metric `healer_manual_intervention_required=1`, alert `HealerManualInterventionRequired`, and it stops touching that workload |
+| Max heals per workload | 3 per 30 min | After that the healer **escalates**: one critical notification, metric `healer_manual_intervention_required=1`, alert `HealerManualInterventionRequired`, and it stops touching that workload **until the problem is gone** (then a *Resolved* message) |
 | Action budget | 5 per cycle | Limits the damage if something cluster-wide goes wrong |
 | Excluded namespaces | kube-system, monitoring, healer, ingress-nginx… | Never touch the platform itself |
 | Single replica, `Recreate` strategy | 1 | Two healers must never act at the same time |

@@ -81,6 +81,48 @@ def is_daemonset_or_mirror(pod) -> bool:
     return _owner_kind(pod) == "DaemonSet" or "kubernetes.io/config.mirror" in ann
 
 
+EVICTION_DISRUPTION_REASONS = {"TerminationByKubelet", "EvictionByEvictionAPI", "PreemptionByScheduler",
+                               "DeletionByTaintManager"}
+
+
+def _disruption_condition(pod):
+    for c in (pod.status.conditions or []):
+        if c.type == "DisruptionTarget" and c.status == "True":
+            return c
+    return None
+
+
+def is_evicted(pod) -> bool:
+    """Evicted by the kubelet or the API. Newer Kubernetes may leave status.reason empty and
+    record the eviction in the DisruptionTarget condition instead."""
+    st = pod.status
+    if (st.reason or "") == "Evicted":
+        return True
+    c = _disruption_condition(pod)
+    if c is not None and c.reason in EVICTION_DISRUPTION_REASONS:
+        return True
+    return "evict" in (st.message or "").lower()
+
+
+def eviction_message(pod) -> str:
+    c = _disruption_condition(pod)
+    msg = pod.status.message or (c.message if c else "") or "node pressure"
+    return msg[:300]
+
+
+def failure_summary(pod) -> str:
+    """Short human-readable reason for a Failed pod (container exit reasons/codes)."""
+    st = pod.status
+    parts = [st.reason] if st.reason else []
+    for cs in (st.container_statuses or []):
+        t = cs.state.terminated if cs.state else None
+        if t:
+            parts.append(f"container '{cs.name}' {t.reason or 'exited'} (code {t.exit_code})")
+    if st.message:
+        parts.append(st.message[:200])
+    return "; ".join(parts) or "no reason reported"
+
+
 def classify_pod(pod, cfg: Config, now: datetime | None = None) -> list[Issue]:
     """Inspect one pod and return the problems found (usually zero or one)."""
     now = now or _now()
@@ -96,12 +138,12 @@ def classify_pod(pod, cfg: Config, now: datetime | None = None) -> list[Issue]:
 
     # 1. Evicted / Failed pods: dead objects that only clutter the cluster
     if phase == "Failed":
-        if (st.reason or "") == "Evicted":
+        if is_evicted(pod):
             issues.append(Issue("Evicted", "info", DELETE_POD,
-                                f"Pod was evicted: {st.message or 'node pressure'}", **base))
+                                f"Pod was evicted: {eviction_message(pod)}", **base))
         elif _owner_kind(pod) not in ("Job", "CronJob"):
             issues.append(Issue("FailedPod", "info", DELETE_POD,
-                                f"Pod is in phase Failed ({st.reason or 'unknown reason'})", **base))
+                                f"Pod is in phase Failed: {failure_summary(pod)}", **base))
         return issues
     if phase == "Succeeded":
         return issues

@@ -41,6 +41,22 @@ def test_evicted_pod_is_cleaned_up():
     assert (i.kind, i.action, i.severity) == ("Evicted", DELETE_POD, "info")
 
 
+def test_eviction_recorded_only_in_disruption_condition():
+    cond = V1PodCondition(type="DisruptionTarget", status="True", reason="TerminationByKubelet",
+                          message="ephemeral local storage usage exceeds the limit")
+    [i] = classify_pod(pod(phase="Failed", owner=None, hash_=None, conditions=[cond]), CFG, NOW)
+    assert (i.kind, i.action) == ("Evicted", DELETE_POD)
+    assert "ephemeral" in i.detail
+
+
+def test_failed_pod_detail_shows_exit_code():
+    from kubernetes.client import V1ContainerState, V1ContainerStateTerminated, V1ContainerStatus
+    cs = V1ContainerStatus(name="app", image="x", image_id="", ready=False, restart_count=0,
+                           state=V1ContainerState(terminated=V1ContainerStateTerminated(reason="Error", exit_code=2)))
+    [i] = classify_pod(pod(phase="Failed", owner=None, hash_=None, containers=[cs]), CFG, NOW)
+    assert i.kind == "FailedPod" and "code 2" in i.detail and "unknown" not in i.detail
+
+
 def test_failed_job_pod_is_kept_for_the_job_controller():
     assert classify_pod(pod(phase="Failed", owner=("Job", "migrate"), hash_=None), CFG, NOW) == []
 

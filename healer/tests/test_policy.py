@@ -29,15 +29,18 @@ def test_cooldown_then_act_then_escalate():
     assert k in p.escalated_keys()
 
 
-def test_escalation_expires_after_window():
+def test_escalation_stays_until_resolved():
     c = Clock()
     p = HealPolicy(cooldown=0, max_heals=1, window=100, clock=c)
     k = "x"
     p.record(k)
     assert p.decide(k) == "escalate"
-    c.t = 250
-    assert p.decide(k) == "act"
+    c.t = 10_000                      # long after the window: still hands off
+    assert p.decide(k) == "escalated"
+    assert p.resolve(k) is True       # problem gone
     assert p.escalated_keys() == []
+    assert p.decide(k) == "act"       # healing active again, fresh history
+    assert p.resolve("never-escalated") is False
 
 
 def test_keys_are_independent():

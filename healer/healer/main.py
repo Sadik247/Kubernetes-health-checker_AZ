@@ -204,9 +204,18 @@ class Healer:
         metrics.ISSUES.clear()
         for (kind, sev, ns), count in Tally((i.kind, i.severity, i.namespace or "-") for i in issues).items():
             metrics.ISSUES.labels(kind, sev, ns).set(count)
+        # Escalations end when the problem is no longer seen (fixed by a person, or deleted)
+        current = {i.key for i in issues}
+        for key in list(self.policy.escalated_keys()):
+            if key not in current and self.policy.resolve(key):
+                kind, ns, wl = self._escalated.pop(key, ("", "", key))
+                self.audit.write(decision="resolved", action="", kind=kind, severity="info", namespace=ns,
+                                 target=wl, result="problem gone", detail="escalation closed; auto-healing re-enabled",
+                                 dry_run=self.cfg.dry_run)
+                self.notifier.send("info", f"Resolved - {kind}: {ns + '/' if ns else ''}{wl}",
+                                   "The problem is no longer detected. Auto-healing is active again for this workload.",
+                                   key="resolved:" + key)
         metrics.MANUAL.clear()
-        live = set(self.policy.escalated_keys())
-        self._escalated = {k: v for k, v in self._escalated.items() if k in live}
         for kind, ns, wl in self._escalated.values():
             metrics.MANUAL.labels(kind, ns or "-", wl).set(1)
         node_rows = []

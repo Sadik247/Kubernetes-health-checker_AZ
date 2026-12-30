@@ -51,6 +51,26 @@ def test_escalates_after_max_heals(tmp_path):
     assert h._escalated
 
 
+def test_escalation_resolves_when_problem_disappears(tmp_path):
+    from types import SimpleNamespace
+
+    from .helpers import crashing, node, pod
+
+    h, core = make(tmp_path, action_cooldown_seconds=0, max_heals_per_workload=1)
+    core.list_node.return_value = SimpleNamespace(items=[node()])
+    broken = SimpleNamespace(items=[pod(containers=[crashing()])])
+    fixed = SimpleNamespace(items=[pod()])
+    core.list_pod_for_all_namespaces.side_effect = [broken, broken, broken, fixed]
+    h.cycle()          # heal 1/1
+    h.cycle()          # escalate
+    h.cycle()          # still escalated: no action
+    assert core.delete_namespaced_pod.call_count == 1
+    assert h.status()["escalated"]
+    h.cycle()          # pod healthy again -> resolved
+    assert not h.status()["escalated"]
+    assert h.audit.recent()[0]["decision"] == "resolved"
+
+
 def test_action_budget_per_cycle(tmp_path):
     h, core = make(tmp_path, max_actions_per_cycle=2)
     issues = [Issue("Evicted", "info", "delete_pod", "x", namespace="g", name=f"p{n}", workload=f"Pod/p{n}")
