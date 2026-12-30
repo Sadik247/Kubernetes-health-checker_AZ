@@ -24,6 +24,11 @@ helm upgrade --install metrics-server metrics-server/metrics-server \
 
 log "Installing ingress-nginx (kind provider)"
 kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/main/deploy/static/provider/kind/deploy.yaml
+# Make sure the controller runs on the control-plane node with host ports 80/443 (see the patch file)
+kubectl -n ingress-nginx patch deployment ingress-nginx-controller \
+  --patch-file "$REPO_ROOT/cluster/ingress-nginx-kind-patch.yaml"
+kubectl -n ingress-nginx patch service ingress-nginx-controller -p '{"spec":{"type":"NodePort"}}'
 kubectl -n ingress-nginx rollout status deployment/ingress-nginx-controller --timeout=300s
+kubectl -n ingress-nginx get pods -o wide
 
 ok "Cluster ready"

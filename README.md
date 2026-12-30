@@ -217,6 +217,7 @@ Screenshots (save in `docs/screenshots/`):
 | `docker: permission denied` on the VM | Log out and back in after the bootstrap, so the `docker` group applies. |
 | `kind`/`helm` not found | The bootstrap is still running: `sudo tail -f /var/log/k8s-hc-bootstrap.log`. Cloud-init's own log: `/var/log/cloud-init-output.log`. |
 | Nodes not back after a VM restart | `scripts/00-resume.sh`. If the cluster is broken, recreate it with `kind delete cluster --name hc` and re-run scripts 01–03. |
+| App: `refused to connect` on port 80 | The ingress controller is not on the control-plane node. Run `scripts/01-create-cluster.sh` again (it pins it there) and check with `kubectl -n ingress-nginx get pods -o wide`. |
 | App page shows 503 | `kubectl -n gratitude get pods`. If `client` is not Ready, the image may listen on port 80: change `3000` to `80` for `containerPort`, the probe and `targetPort` in `apps/gratitude/frontend.yaml`, then re-run `scripts/03-deploy-app.sh`. |
 | AI features / file upload fail | Expected: they need an OpenAI key and the original author's S3 bucket. All other features work. |
 | Healer pod `ErrImageNeverPull` / `ImagePullBackOff` | The image was not loaded into kind. Re-run `scripts/04-deploy-healer.sh`. |
