@@ -52,7 +52,7 @@ docs/screenshots/     evidence for the submission
 
 ---
 
-## Day 1: provision the lab and deploy the monitoring stack
+## Part 1: lab infrastructure and monitoring stack
 
 ### 0. Prerequisites (laptop, Git Bash)
 
@@ -109,12 +109,20 @@ scripts/status.sh
 | Prometheus | `http://<public_ip>:30090` | Status → Targets should be mostly UP |
 | Alertmanager | `http://<public_ip>:30093` | |
 
-Screenshots for Day 1 (save in `docs/screenshots/`):
-1. `kubectl get nodes -o wide` (3 nodes Ready)
-2. `kubectl get pods -A`
-3. Grafana → Dashboards → *Kubernetes / Compute Resources / Cluster*
-4. Prometheus → Status → Targets
-5. GratitudeApp home page
+Screenshots (save in `docs/screenshots/`):
+
+| File | What to capture |
+|---|---|
+| `01-terraform-apply.png` | End of `terraform apply` with the outputs (public IP, URLs) |
+| `02-azure-resource-group.png` | Azure Portal → resource group `rg-k8s-health-checker` with all resources |
+| `03-nodes.png` | `kubectl get nodes -o wide`: 3 nodes Ready |
+| `04-pods-all.png` | `kubectl get pods -A`: everything Running |
+| `05-status-script.png` | `scripts/status.sh` output |
+| `06-gratitude-app.png` | GratitudeApp home page at `http://<public_ip>` |
+| `07-grafana-cluster.png` | Grafana → Dashboards → *Kubernetes / Compute Resources / Cluster* |
+| `08-grafana-nodes.png` | Grafana → *Node Exporter / Nodes* |
+| `09-prometheus-targets.png` | Prometheus → Status → Targets (mostly UP) |
+| `10-alertmanager.png` | Alertmanager home page |
 
 ### 5. End of day: stop the VM (laptop)
 
@@ -122,10 +130,10 @@ Screenshots for Day 1 (save in `docs/screenshots/`):
 scripts/vm.sh stop        # deallocates: compute billing stops
 ```
 The VM also shuts itself down every day at 23:00 IST in case you forget.
-Next day: run `scripts/vm.sh start`, then `scripts/vm.sh ssh`, then `cd Kubernetes-health-checker_AZ && git pull && scripts/00-resume.sh`.
+Next time: run `scripts/vm.sh start`, then `scripts/vm.sh ssh`, then `cd Kubernetes-health-checker_AZ && git pull && scripts/00-resume.sh`.
 ---
 
-## Day 2: health checker, auto-healing and alerts
+## Part 2: health checker, auto-healing and alerts
 
 Design details are in [docs/healer.md](docs/healer.md).
 
@@ -163,14 +171,21 @@ Run one test at a time and watch the healer: use the status page, or `kubectl -n
 | 6 | `chaos/06-bad-image.sh` | Image does not exist | **No restart** (cannot help); one warning notification, `ImagePullFailing` after 3 min |
 | – | `chaos/cleanup.sh` | Removes all tests, restores nodes | |
 
-Screenshots for Day 2 (save in `docs/screenshots/`):
-1. Healer status page with issues and audit log
-2. `kubectl -n healer logs deploy/k8s-health-checker | grep AUDIT` during test 1 (heal → heal → heal → escalate)
-3. Escalation email and/or Slack message
-4. Node failure: `kubectl get nodes` (NotReady, SchedulingDisabled) + pods moved (`kubectl get pods -o wide`)
-5. HPA scaling: `kubectl -n gratitude get hpa`
-6. Alertmanager UI with firing alerts grouped by severity
-7. Prometheus → Alerts page showing the project rules
+Screenshots (save in `docs/screenshots/`):
+
+| File | What to capture |
+|---|---|
+| `11-healer-pod.png` | `kubectl -n healer get pods -o wide` (running on the control-plane node) |
+| `12-healer-status-page.png` | Status page `http://<public_ip>:30800` with issues and audit log |
+| `13-healer-started-email.png` | "Health checker started" email / Slack message |
+| `14-crashloop-audit.png` | `kubectl -n healer logs deploy/k8s-health-checker \| grep AUDIT` during test 1 (heal, heal, heal, escalate) |
+| `15-escalation-email.png` | "Manual intervention needed" email / Slack message |
+| `16-evicted-cleanup.png` | Test 3: pods deleted by the healer (audit lines) |
+| `17-node-failure.png` | Test 4: `kubectl get nodes` (NotReady, SchedulingDisabled) and pods moved (`kubectl get pods -o wide`) |
+| `18-node-recovered.png` | After `--restore`: node uncordoned (audit `NodeRecovered`) |
+| `19-hpa-scaling.png` | Test 5: `kubectl -n gratitude get hpa` with more than 1 replica |
+| `20-alertmanager-alerts.png` | Alertmanager UI with firing alerts grouped by severity |
+| `21-prometheus-rules.png` | Prometheus → Alerts, showing the project rules |
 
 ---
 
@@ -187,7 +202,7 @@ Screenshots for Day 2 (save in `docs/screenshots/`):
 | Prometheus retention 3 days / 4 GB, resource limits on every pod | Keeps the cluster within one VM |
 | Optional subscription budget (`budget_email`) | Email at 80% and 100% of the monthly budget |
 | `terraform destroy` after grading | Deletes the whole resource group |
-| AKS used only for a short node-autoscaling demo (Day 3), then deleted | Pay for that capability for an hour or two, not for days |
+| AKS used only for a short node-autoscaling demo, then deleted | Pay for that capability for an hour or two, not for days |
 
 ---
 
@@ -211,8 +226,11 @@ Screenshots for Day 2 (save in `docs/screenshots/`):
 
 ---
 
-## Roadmap
+## Project status (by sprint)
 
-- [x] **Day 1:** Terraform VM, kind cluster, Prometheus / Alertmanager / Grafana, GratitudeApp *(Sprint 1, start of Sprint 2)*
-- [x] **Day 2:** Python health checker and auto-healer, RBAC, audit log, healer metrics, alert rules by severity, Gmail + Slack, HPA, failure tests *(Sprints 2, 3, 5, part of 4)*
-- [ ] **Day 3:** Grafana dashboards, AKS Cluster Autoscaler demo, final documentation and screenshots *(Sprints 4, 6)*
+- [x] **Sprint 1, setup and cluster access:** Terraform VM, kind cluster, API access, Prometheus stack, GratitudeApp
+- [x] **Sprint 2, health monitoring:** node and pod checks in the healer, Prometheus metrics, Grafana, first alert rules
+- [x] **Sprint 3, pod self-healing:** restart crash loops, clean up Failed / Evicted pods, audit log
+- [ ] **Sprint 4, scaling and balancing:** HPAs done; node autoscaling (AKS Cluster Autoscaler) and resource balancing still to do
+- [x] **Sprint 5, alerting:** severity levels, Alertmanager to Gmail + Slack, healer notifications, alert docs
+- [ ] **Sprint 6, dashboard and docs:** Grafana dashboards for health, healing actions and history; final documentation

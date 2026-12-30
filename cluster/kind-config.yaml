@@ -17,7 +17,7 @@ nodes:
       - { containerPort: 30300, hostPort: 30300, protocol: TCP }   # Grafana
       - { containerPort: 30090, hostPort: 30090, protocol: TCP }   # Prometheus
       - { containerPort: 30093, hostPort: 30093, protocol: TCP }   # Alertmanager
-      - { containerPort: 30800, hostPort: 30800, protocol: TCP }   # healer API (Day 2)
+      - { containerPort: 30800, hostPort: 30800, protocol: TCP }   # healer API / status page
   - role: worker
     labels: { workload: apps }
   - role: worker

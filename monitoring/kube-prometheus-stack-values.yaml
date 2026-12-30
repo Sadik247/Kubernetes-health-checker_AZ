@@ -41,7 +41,7 @@ alertmanager:
     resources:
       requests: { cpu: 20m, memory: 64Mi }
       limits:   { cpu: 200m, memory: 256Mi }
-  # Receivers (Gmail / Slack) are added on Day 2 via an AlertmanagerConfig.
+  # Receivers (Gmail / Slack) are added by scripts/05-configure-alerts.sh.
 
 grafana:
   admin:
@@ -54,7 +54,7 @@ grafana:
   defaultDashboardsTimezone: Asia/Kolkata
   persistence:
     enabled: false
-  # Dashboards shipped as ConfigMaps labelled grafana_dashboard=1 are loaded automatically (Day 3)
+  # Dashboards shipped as ConfigMaps labelled grafana_dashboard=1 are loaded automatically
   sidecar:
     dashboards:
       enabled: true

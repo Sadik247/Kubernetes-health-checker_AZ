@@ -18,7 +18,7 @@ locals {
   # Ports reachable from your IP only:
   #   22    SSH
   #   80    GratitudeApp via ingress-nginx
-  #   30300 Grafana   30090 Prometheus   30093 Alertmanager   30800 healer API (Day 2)
+  #   30300 Grafana   30090 Prometheus   30093 Alertmanager   30800 healer API
   open_ports = [22, 80, 30300, 30090, 30093, 30800]
 
   tags = {
