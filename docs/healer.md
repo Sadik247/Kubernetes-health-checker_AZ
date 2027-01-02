@@ -29,6 +29,7 @@ The healer is a small Python service (`healer/`) that runs inside the cluster. E
 | Pod **Unschedulable** > 5 min | PodScheduled condition | Notify only (needs capacity or a spec change) | warning |
 | Pod Running but **not Ready** > 5 min | Ready condition | Notify only (application problem) | warning |
 | Worker node **NotReady** > 60 s | Ready condition | **Cordon** + force-move its pods to healthy nodes | critical |
+| Worker still NotReady after it was drained (no pods left) | cordon annotation + no movable pods | Notify only (critical, repeated every 10 min): the machine needs a person | critical |
 | Control-plane node NotReady | Ready condition + role label | Notify only (never drained automatically) | critical |
 | Node recovered after the healer cordoned it | annotation `healer.k8s-hc.io/cordoned` | **Uncordon** | info |
 | Memory / Disk / PID pressure | node conditions | Notify | warning |

@@ -99,6 +99,18 @@ def test_notready_worker_is_drained_after_grace():
     assert (i.kind, i.action, i.severity) == ("NodeNotReady", CORDON_DRAIN, "critical")
 
 
+def test_drained_node_is_not_drained_again():
+    n = node(ready="Unknown", since=300, unschedulable=True, cordoned_by_healer=True)
+    [i] = classify_node(n, CFG, NOW, movable_pods=0)
+    assert (i.kind, i.action, i.severity) == ("NodeStillDown", ALERT, "critical")
+
+
+def test_cordoned_node_with_pods_left_is_drained_again():
+    n = node(ready="Unknown", since=300, unschedulable=True, cordoned_by_healer=True)
+    [i] = classify_node(n, CFG, NOW, movable_pods=2)
+    assert i.action == CORDON_DRAIN
+
+
 def test_notready_within_grace_waits():
     assert classify_node(node(ready="Unknown", since=20), CFG, NOW) == []
 

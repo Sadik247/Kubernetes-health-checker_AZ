@@ -1,0 +1,45 @@
+# Kubernetes Descheduler: rebalances pods across nodes every 5 minutes.
+# Typical case: after a node failure all pods end up on the surviving worker; when the node is
+# back, the descheduler evicts surplus replicas so the scheduler spreads them again.
+# Only the GratitudeApp namespace is rebalanced; pods with local volumes (Postgres) are never moved.
+kind: CronJob
+schedule: "*/5 * * * *"
+suspend: false
+
+deschedulerPolicyAPIVersion: descheduler/v1alpha2
+deschedulerPolicy:
+  profiles:
+    - name: balance-gratitude
+      pluginConfig:
+        - name: DefaultEvictor
+          args:
+            podProtections:
+              defaultDisabled: ["PodsWithLocalStorage"]   # emptyDir pods may be moved
+              extraEnabled: ["PodsWithPVC"]               # never move Postgres (node-local volume)
+            nodeFit: true                                 # only evict if the pod fits on another node
+        - name: RemoveDuplicates
+          args:
+            namespaces:
+              include: [gratitude]
+        - name: RemovePodsViolatingTopologySpreadConstraint
+          args:
+            constraints: [DoNotSchedule, ScheduleAnyway]
+            namespaces:
+              include: [gratitude]
+        - name: LowNodeUtilization
+          args:
+            thresholds:        { cpu: 20, memory: 20, pods: 20 }   # below = under-used node
+            targetThresholds:  { cpu: 50, memory: 50, pods: 50 }   # above = over-used node
+            evictableNamespaces:
+              exclude: [kube-system, kube-public, kube-node-lease, local-path-storage, ingress-nginx,
+                        monitoring, healer, chaos]
+      plugins:
+        balance:
+          enabled:
+            - RemoveDuplicates
+            - RemovePodsViolatingTopologySpreadConstraint
+            - LowNodeUtilization
+
+resources:
+  requests: { cpu: 50m, memory: 64Mi }
+  limits:   { cpu: 300m, memory: 256Mi }

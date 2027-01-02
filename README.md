@@ -37,13 +37,15 @@ Course final project. An automated health checker and auto-healer for Kubernetes
 ## Repository layout
 
 ```
+terraform-aks/        short-lived AKS cluster with Cluster Autoscaler (node-autoscaling demo)
 terraform/            Resource group, VNet/subnet, NSG (your IP only), static public IP, VM, auto-shutdown, optional budget
 bootstrap/            cloud-init custom_data: installs Docker, kind, kubectl, Helm on first boot
-cluster/              kind cluster config (1 control plane + 2 workers, host port mappings)
+cluster/              kind config, ingress-nginx pinning patch, descheduler values (rebalancing)
 apps/gratitude/       GratitudeApp manifests adapted for kind (kustomize) + HPAs
 healer/               Python health checker / auto-healer: code, Dockerfile, unit tests
 deploy/healer/        healer manifests: RBAC, ConfigMap, Deployment, Service, ServiceMonitor
 monitoring/           kube-prometheus-stack values, alert-rules.yaml (severity levels), Alertmanager routing renderer
+monitoring/dashboards Grafana dashboards (Cluster Health, Auto-Healing) + generator
 chaos/                failure tests: crash loop, OOM, failed/evicted pods, node failure, load, bad image
 scripts/              VM-side setup scripts + vm.sh (start/stop/ssh from the laptop)
 docs/healer.md        healer design, decision table, safety guards, alerting
@@ -124,7 +126,7 @@ Screenshots (save in `docs/screenshots/`):
 | `09-prometheus-targets.png` | Prometheus → Status → Targets (mostly UP) |
 | `10-alertmanager.png` | Alertmanager home page |
 
-### 5. End of day: stop the VM (laptop)
+### 5. When you stop working: stop the VM (laptop)
 
 ```bash
 scripts/vm.sh stop        # deallocates: compute billing stops
@@ -191,6 +193,67 @@ Screenshots (save in `docs/screenshots/`):
 
 ---
 
+## Part 3: dashboards, scaling and balancing
+
+### 1. Grafana dashboards (VM)
+
+```bash
+cd ~/Kubernetes-health-checker_AZ && git pull
+scripts/04-deploy-healer.sh          # healer 0.1.2 (no repeated drains of an already-drained node)
+scripts/06-install-dashboards.sh     # Infinity plugin, Healer API data source, 2 dashboards (~3 min)
+```
+Grafana → Dashboards → folder **K8s Health Checker**:
+
+| Dashboard | Shows |
+|---|---|
+| **Cluster Health** | Nodes Ready, open / critical issues, "needs a person", firing alerts · node readiness timeline · node CPU / memory · pods by phase · restarts · deployments · HPA replicas · **alert history** timeline · alerts firing now |
+| **Auto-Healing** | Healing actions, escalations and notifications in the selected range · actions by type and namespace over time · check-loop health · action totals · **audit log** table (live from the healer API) |
+
+Tip: run `chaos/01-crashloop.sh` or `chaos/04-node-failure.sh` again to fill the charts, and set the time range to *Last 6 hours*.
+
+### 2. Resource balancing (VM)
+
+```bash
+scripts/07-install-descheduler.sh    # spread constraints on the APIs + Descheduler CronJob (every 5 min)
+chaos/04-node-failure.sh             # all pods move to one worker ...
+chaos/04-node-failure.sh --restore   # ... node comes back empty
+chaos/07-rebalance.sh                # descheduler spreads pods again: "before" vs "after" per node
+```
+The autoscaled APIs use `topologySpreadConstraints`, so new replicas land on different nodes. The
+[Descheduler](https://github.com/kubernetes-sigs/descheduler) evicts duplicates and pods on over-used nodes in the `gratitude`
+namespace, so the scheduler places them on the under-used node. Pods with volumes (Postgres) are never moved.
+
+### 3. Node autoscaling on AKS (laptop, about 1 hour, then deleted)
+
+kind cannot add machines, so node autoscaling is shown on a short-lived AKS cluster (Free tier control plane,
+`Standard_B2as_v2` nodes, Cluster Autoscaler min 1 / max 3, fast scale-down settings).
+Stop the lab VM first (`scripts/vm.sh stop`): a deallocated VM frees its 4 vCPUs of quota.
+
+```bash
+cp terraform-aks/terraform.tfvars.example terraform-aks/terraform.tfvars   # put your subscription_id
+scripts/aks-autoscaling-demo.sh up           # ~6-8 min, 1 node
+scripts/aks-autoscaling-demo.sh scale-up     # 10 pods x 500m CPU -> Pending -> nodes 1 -> 3
+kubectl --context aks-demo get nodes -w      # watch nodes being added (~3-5 min)
+scripts/aks-autoscaling-demo.sh status       # autoscaler status + events
+scripts/aks-autoscaling-demo.sh scale-down   # load removed -> nodes 3 -> 1 (~3-6 min)
+scripts/aks-autoscaling-demo.sh down         # terraform destroy, stop paying
+```
+
+### Screenshots (save in `docs/screenshots/`)
+
+| File | What to capture |
+|---|---|
+| `24-grafana-cluster-health.png` | Cluster Health dashboard (after a test, with the alert history filled) |
+| `25-grafana-auto-healing.png` | Auto-Healing dashboard: actions over time |
+| `26-grafana-audit-log.png` | Auto-Healing: audit log table |
+| `27-rebalance.png` | `chaos/07-rebalance.sh` output: pods per node before / after |
+| `28-aks-pending.png` | AKS: `inflate` pods Pending right after scale-up |
+| `29-aks-scaled-up.png` | AKS: `kubectl get nodes`, 3 nodes, and autoscaler events |
+| `30-aks-scaled-down.png` | AKS: back to 1 node after scale-down |
+| `31-aks-destroyed.png` | `terraform destroy` complete |
+
+---
+
 ## Cost optimization
 
 | Decision | Effect |
@@ -204,7 +267,9 @@ Screenshots (save in `docs/screenshots/`):
 | Prometheus retention 3 days / 4 GB, resource limits on every pod | Keeps the cluster within one VM |
 | Optional subscription budget (`budget_email`) | Email at 80% and 100% of the monthly budget |
 | `terraform destroy` after grading | Deletes the whole resource group |
-| AKS used only for a short node-autoscaling demo, then deleted | Pay for that capability for an hour or two, not for days |
+| AKS used only for a short node-autoscaling demo, then deleted | Free-tier control plane, small B-series nodes, about an hour of use, then `terraform destroy` |
+| Cluster Autoscaler with fast scale-down (2 min) | Extra nodes exist only while pods need them |
+| HPAs (min 1 replica) + Descheduler | Capacity follows load; no idle replicas; balanced nodes postpone the need for a bigger VM |
 
 ---
 
@@ -225,6 +290,9 @@ Screenshots (save in `docs/screenshots/`):
 | Healer pod `ErrImageNeverPull` / `ImagePullBackOff` | The image was not loaded into kind. Re-run `scripts/04-deploy-healer.sh`. |
 | No email arrives | Check `kubectl -n healer logs deploy/k8s-health-checker \| grep -i notif`. Gmail needs an **App Password** (2-Step Verification on). Check the Spam folder. Re-run `scripts/05-configure-alerts.sh`. |
 | Alertmanager pod not starting after 05 | `kubectl -n monitoring logs alertmanager-kps-alertmanager-0 -c alertmanager`. Usually a config error: re-run `05` |
+| Audit log panel in Grafana is empty / error | The Infinity plugin downloads when Grafana starts: `kubectl -n monitoring logs deploy/kps-grafana -c grafana \| grep -i plugin`. Re-run `scripts/06-install-dashboards.sh`. |
+| `chaos/07-rebalance.sh` shows no change | Nodes are already balanced (nothing to move), or only Postgres is uneven (never moved). Run it right after test 4 `--restore`. |
+| AKS `QuotaExceeded` | Stop the lab VM first (`scripts/vm.sh stop`), or set `max_nodes = 2` in `terraform-aks/terraform.tfvars`. |
 | Healer never acts | Check `DRY_RUN` in `deploy/healer/configmap.yaml` and that the namespace is not excluded |
 
 ---
@@ -233,7 +301,9 @@ Screenshots (save in `docs/screenshots/`):
 
 - [x] **Sprint 1, setup and cluster access:** Terraform VM, kind cluster, API access, Prometheus stack, GratitudeApp
 - [x] **Sprint 2, health monitoring:** node and pod checks in the healer, Prometheus metrics, Grafana, first alert rules
-- [x] **Sprint 3, pod self-healing:** restart crash loops, clean up Failed / Evicted pods, audit log
-- [ ] **Sprint 4, scaling and balancing:** HPAs done; node autoscaling (AKS Cluster Autoscaler) and resource balancing still to do
-- [x] **Sprint 5, alerting:** severity levels, Alertmanager to Gmail + Slack, healer notifications, alert docs
-- [ ] **Sprint 6, dashboard and docs:** Grafana dashboards for health, healing actions and history; final documentation
+- [x] **Sprint 3, pod self-healing:** restart crash loops, clean up Failed / Evicted pods, move pods off dead nodes, audit log
+- [x] **Sprint 4, scaling and balancing:** HPAs, Descheduler + topology spread, node autoscaling on AKS (Cluster Autoscaler)
+- [x] **Sprint 5, alerting:** severity levels, Alertmanager to Slack (Gmail optional), healer notifications, alert docs
+- [x] **Sprint 6, dashboard and docs:** Grafana dashboards for health, healing actions, alert history and audit log; documentation
+
+See [docs/presentation-outline.md](docs/presentation-outline.md) for the demo and viva outline.

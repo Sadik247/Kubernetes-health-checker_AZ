@@ -1,0 +1,17 @@
+# Grafana dashboards as ConfigMaps; Grafana's sidecar loads any ConfigMap labelled grafana_dashboard=1.
+# Regenerate the JSON with: python3 build.py
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+generatorOptions:
+  disableNameSuffixHash: true
+  labels:
+    grafana_dashboard: "1"
+    app.kubernetes.io/part-of: k8s-health-checker
+  annotations:
+    grafana_folder: "K8s Health Checker"
+configMapGenerator:
+  - name: dashboard-k8s-hc-cluster-health
+    files: [cluster-health.json]
+  - name: dashboard-k8s-hc-auto-healing
+    files: [auto-healing.json]

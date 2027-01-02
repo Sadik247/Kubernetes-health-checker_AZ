@@ -1,6 +1,7 @@
 # Backend microservices of the GratitudeApp (images from prashantdey/merndemoapp).
 # Added vs. the original: resources, readiness/liveness probes, app/tier labels.
 # Services that use Postgres wait for it with an initContainer (avoids start-up crash loops).
+# Autoscaled APIs spread their replicas across nodes (topologySpreadConstraints).
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -63,6 +64,13 @@ spec:
           periodSeconds: 20
           timeoutSeconds: 3
           failureThreshold: 3
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            component: api-gateway
 ---
 apiVersion: v1
 kind: Service
@@ -294,6 +302,13 @@ spec:
           periodSeconds: 20
           timeoutSeconds: 3
           failureThreshold: 3
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            component: moods-api
 ---
 apiVersion: v1
 kind: Service
@@ -544,6 +559,13 @@ spec:
           periodSeconds: 20
           timeoutSeconds: 3
           failureThreshold: 3
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            component: stats-api
 ---
 apiVersion: v1
 kind: Service

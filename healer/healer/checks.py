@@ -196,7 +196,8 @@ def is_control_plane(node) -> bool:
     return "node-role.kubernetes.io/control-plane" in labels
 
 
-def classify_node(node, cfg: Config, now: datetime | None = None) -> list[Issue]:
+def classify_node(node, cfg: Config, now: datetime | None = None, movable_pods: int | None = None) -> list[Issue]:
+    """movable_pods: pods on this node that a drain would move (None = unknown, drain anyway)."""
     now = now or _now()
     name = node.metadata.name
     base = dict(name=name, workload=f"Node/{name}", node=name)
@@ -214,9 +215,16 @@ def classify_node(node, cfg: Config, now: datetime | None = None) -> list[Issue]
                                     f"Control-plane node NotReady for {int(age)}s (not drained automatically)",
                                     **base))
             elif cfg.node_healing_enabled:
-                issues.append(Issue("NodeNotReady", "critical", CORDON_DRAIN,
-                                    f"Node NotReady for {int(age)}s: cordon and move workloads to healthy nodes",
-                                    **base))
+                already_drained = cordoned_by_us and unschedulable and movable_pods == 0
+                if already_drained:
+                    # Nothing left to move: keep reporting, but do not repeat empty drains
+                    issues.append(Issue("NodeStillDown", "critical", ALERT,
+                                        f"Node NotReady for {int(age)}s. Already cordoned and its workloads moved; "
+                                        f"the machine itself needs checking", **base))
+                else:
+                    issues.append(Issue("NodeNotReady", "critical", CORDON_DRAIN,
+                                        f"Node NotReady for {int(age)}s: cordon and move workloads to healthy nodes",
+                                        **base))
             else:
                 issues.append(Issue("NodeNotReady", "critical", ALERT,
                                     f"Node NotReady for {int(age)}s (node healing disabled)", **base))

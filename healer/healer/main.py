@@ -15,7 +15,7 @@ from . import __version__, metrics
 from .actions import K8sActions
 from .audit import AuditLog
 from .checks import (ALERT, CORDON_DRAIN, DELETE_POD, FORCE_DELETE, RESTART_POD, UNCORDON, Issue,
-                     classify_node, classify_pod, node_ready_condition, parse_cpu, parse_memory)
+                     classify_node, classify_pod, is_daemonset_or_mirror, node_ready_condition, parse_cpu, parse_memory)
 from .config import Config
 from .notify import Notifier
 from .policy import HealPolicy
@@ -89,8 +89,13 @@ class Healer:
         nodes = self.core.list_node().items
         pods = self.core.list_pod_for_all_namespaces().items
         issues: list[Issue] = []
+        movable: dict[str, int] = {}
+        for p in pods:
+            node = p.spec.node_name if p.spec else None
+            if node and not is_daemonset_or_mirror(p):
+                movable[node] = movable.get(node, 0) + 1
         for n in nodes:
-            issues += classify_node(n, self.cfg)
+            issues += classify_node(n, self.cfg, movable_pods=movable.get(n.metadata.name, 0))
         usage = self._node_usage(nodes)
         for node, (cpu, mem) in usage.items():
             if cpu >= self.cfg.node_cpu_alert_percent:

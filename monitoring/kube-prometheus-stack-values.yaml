@@ -55,11 +55,26 @@ grafana:
   persistence:
     enabled: false
   # Dashboards shipped as ConfigMaps labelled grafana_dashboard=1 are loaded automatically
+  # (monitoring/dashboards), into the folder named by their grafana_folder annotation
   sidecar:
     dashboards:
       enabled: true
       label: grafana_dashboard
       searchNamespace: ALL
+      folderAnnotation: grafana_folder
+      provider:
+        foldersFromFilesStructure: true
+  # Infinity plugin: reads the healer's JSON API, used for the audit-log table
+  plugins:
+    - yesoreyeram-infinity-datasource
+  additionalDataSources:
+    - name: Healer API
+      uid: healer-api
+      type: yesoreyeram-infinity-datasource
+      access: proxy
+      jsonData:
+        allowedHosts:
+          - http://k8s-health-checker.healer.svc:8080
   resources:
     requests: { cpu: 50m, memory: 128Mi }
     limits:   { cpu: 500m, memory: 512Mi }

@@ -1,0 +1,6 @@
+# Copy to terraform.tfvars (git-ignored). Subscription ID: az account show --query id -o tsv
+subscription_id = "00000000-0000-0000-0000-000000000000"
+location        = "centralindia"
+node_size       = "Standard_B2as_v2"
+min_nodes       = 1
+max_nodes       = 3

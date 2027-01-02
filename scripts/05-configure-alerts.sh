@@ -44,9 +44,7 @@ ALERT_EMAIL_TO="$ALERT_EMAIL_TO" SMTP_USER="$SMTP_USER" HAS_SLACK="$HAS_SLACK" \
   python3 "$REPO_ROOT/monitoring/render-alertmanager-values.py" > "$OVERLAY_DIR/alertmanager-values.json"
 
 log "Upgrading kube-prometheus-stack with the new Alertmanager config"
-helm upgrade kps prometheus-community/kube-prometheus-stack -n monitoring \
-  -f "$REPO_ROOT/monitoring/kube-prometheus-stack-values.yaml" \
-  -f "$OVERLAY_DIR/alertmanager-values.json" --wait --timeout 10m
+helm_kps
 
 kubectl apply -f "$REPO_ROOT/monitoring/alert-rules.yaml"
 if kubectl -n healer get deploy k8s-health-checker >/dev/null 2>&1; then

@@ -4,7 +4,7 @@
 source "$(dirname "$0")/lib.sh"
 need docker kind kubectl
 
-IMAGE="k8s-health-checker:0.1.1"
+IMAGE="k8s-health-checker:0.1.2"
 
 log "Building image $IMAGE"
 docker build -t "$IMAGE" "$REPO_ROOT/healer"
